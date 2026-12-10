@@ -1,12 +1,10 @@
-"""Implement any retrieval method here, or export the same format independently.
+"""Course adapter: solve(question, tools, config) -> BM25 baseline in ir_baseline/pipeline.py.
 
-solve(question, tools, config) receives no answer labels. The tools object exposes
-search(terms, match_all=False, limit=10) and read(doc_id, start=0, max_chars=2000).
-Return answer, ordered doc_ids, evidence, status and available model token usage.
-For an external index, use tools.record_retrieval() to record actual stages.
-The runner passes method_type and model in config. Models and harnesses are optional.
-This student entry intentionally has no completed assignment implementation.
+Method: deterministic two-field BM25 (head = URL + leading text, body = full text) over a prebuilt index,
+top-10 documents, one verbatim best-matching passage per top-5 document as evidence. No model, no labels,
+no network. The answer is left empty and status is `no_answer` (see specs/001-baseline-retrieval/spec.md).
 """
+from ir_baseline.pipeline import solve_question
 
-def solve(question,tools,config):
-    raise NotImplementedError('Implement your retrieval method, or export results according to SPEC.md.')
+def solve(question, tools, config):
+    return solve_question(question, tools, config)

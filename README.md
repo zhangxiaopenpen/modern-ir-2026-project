@@ -1,152 +1,100 @@
-# IR 2026 检索大作业
+# IR 2026 大作业：BrowseComp-Plus 课程子集上的检索（BM25 基础实现）
 
-本项目提供固定课程数据、语料访问工具、批量运行入口、结果检查和评测程序。给定自然语言问题 Q 与本地语料 D，设计并实现检索方法，返回能够支持回答 Q 的相关文档、简短答案和原文引用，在统一数据划分与评测规范下比较效果、成本和失败原因。
+本仓库按 **Spec Kit 规范驱动开发** 组织：`constitution → specify → plan → tasks → implement → analyze`，
+所有规范、计划、任务和验收证据都在仓库里，便于逐项验收。
 
-**方法与框架不限，不要求使用 harness 或大模型，基础任务不要求训练模型。** 关键词、BM25、向量检索、混合检索、重排序和 Agent 检索均可。DCI 只是可参考的研究路线，不是指定实现方式。
+| 想看什么 | 在哪里 |
+|---|---|
+| 项目宪章（硬约束：不读标签、预算、失败不丢题……） | [`.specify/memory/constitution.md`](.specify/memory/constitution.md) |
+| 需求规范（用户故事、FR、成功标准 SC） | [`specs/001-baseline-retrieval/spec.md`](specs/001-baseline-retrieval/spec.md) |
+| 技术方案与决策依据 | [`plan.md`](specs/001-baseline-retrieval/plan.md)、[`research.md`](specs/001-baseline-retrieval/research.md) |
+| 任务清单（勾选即完成） | [`tasks.md`](specs/001-baseline-retrieval/tasks.md) |
+| **验收证据**（FR/SC 逐条对应命令与结果） | [`analysis.md`](specs/001-baseline-retrieval/analysis.md) |
+| 课程原始说明 / 评测规范 | [`COURSE_README.md`](COURSE_README.md)、[`SPEC.md`](SPEC.md) |
 
-数据版本保持 `IR2026-BCP-200-v1`，本版运行协议为 `ir2026.retrieval.v2`。数据、标注和核心评分公式未改变；协议用于区分普通检索步骤与模型工具交互。
+## 组员与分工（占位，提交前填写）
 
-## 数据与目录
+| 姓名 | 学号 | 分工 |
+|---|---|---|
+| 【待填】 | 【待填】 | 【待填】 |
+| 【待填】 | 【待填】 | 【待填】 |
 
-| 内容 | 数量 | 用途 |
-| --- | ---: | --- |
-| 训练问题 | 100 | 方法开发、可选训练与数据筛选 |
-| 验证问题 | 50 | 参数选择、对照实验与完整评测 |
-| 测试问题 | 50 | 最终提交，由教师评测 |
-| 语料文档 | 10,000 | 三个划分共用的本地语料 |
+## 方法概述
 
-语料包括全部 1,185 篇已标注证据或答案文档、5,901 篇抽样难负例和 2,914 篇补充文档。正文原样保存，约 318 MB。抽样种子固定为 2026，标注不一定穷尽所有相关文档。课程划分不是 BrowseComp-Plus 官方划分，成绩不能写成原始基准的完整结果。
+固定检索流水线，**不调用任何模型、不训练、不联网、不读标签**，完全确定性：
 
-```text
-IR_2026_Project/
-  corpus/docs/                 原始文档正文
-  corpus/documents.jsonl       ID、路径、来源 URL、长度与 SHA256
-  datas/{train,dev,test}.jsonl  问题；测试集不含答案
-  datas/{train,dev}_labels.jsonl
-  configs/default.json        固定预算与运行协议版本
-  agent/solution.py            可选的学生 Python 接口，待自行实现
-  examples/keyword_agent.py    离线格式示例
-  tools/                      可选的搜索、读取命令
-  run.py                      支持普通检索和 Agent 的批量运行器
-  run_demo_report.py           运行真实示例并输出命令行报告
-  check_results.py            检查覆盖、引用、预算、元数据与日志
-  evaluate.py                 计算逐题及汇总指标
-  verify_data.py              检查数据完整性
-  tests/                      单元测试与命令行集成测试
-  SPEC.md                     提交格式与评测规则
-```
+1. **分词**：Unicode 字母数字串 → 小写 → 内置英文停用词 → Snowball 英文词干（PyStemmer）。
+2. **索引**（查询前离线构建，约 11 秒、约 140 MB）：两个字段，`head` = URL + 文档开头 4000 字符，`body` = 全文；
+   每个字段一个倒排表（CSR，`.npy` 内存映射，因为课程运行器每题新开进程）。
+3. **打分**：两字段 BM25 线性组合 `score = w_body·BM25_body + w_head·BM25_head`；并列时按 `doc_id` 字典序，保证确定性。
+4. **证据**：对前 5 篇文档各取一个与查询词最匹配的句子窗口（≤500 字符），按原文偏移截取，保证是**逐字连续子串**。
+5. **输出**：前 10 篇文档 + 引用；没有阅读模型，所以 `answer=""`、`status=no_answer`（如实，不编造答案）。
 
-## 先验证环境
+参数（`configs/baseline.json`）只在 **train** 的 100 题上调参（`scripts/tune_bm25.py`，4800 组，脚本拒绝 dev/test），
+冻结后才在 dev 上报告、最后在 test 上运行一次。调参报告：`docs/tuning_train.json`。
 
-Python 3.10+ 即可运行项目工具与离线示例，无需额外安装模型或检索库。采用其他方法时，另行记录并固定依赖版本。
+## 环境与安装
+
+需要 Python ≥ 3.10（实验环境 3.11.18）。课程原始工具只用标准库；本方法额外需要：
 
 ```bash
-python3 verify_data.py --full
-python3 -m unittest discover -s tests -v
-bash run_demo.sh
+conda create -p ./.venv python=3.11 -y   # 或任意 venv
+pip install -r requirements.txt           # numpy==2.4.6 scipy==1.17.1 PyStemmer==3.2.1
 ```
 
-`run_demo.sh` 运行验证集前 3 题，依次完成数据校验、检索、结果检查和评测，每次使用新的 `output/demo_时间戳/` 目录，阶段日志单独保存在相邻的 `_logs/` 目录。也可指定空目录：
+数据：把课程包 `IR_2026_Project.rar` 的内容解压到仓库根目录，得到 `corpus/`、`datas/`（含 `*_labels.jsonl`）。
+这些文件**不入库**（`.gitignore`，课程要求不重复打包语料与标签）。
+
+## 运行
 
 ```bash
-bash run_demo.sh --output output/my_demo
+export PYTHON=/path/to/python            # 默认 python3；需已安装 requirements.txt
+bash run.sh --split dev  --output output/dev_v1      # 验证集：检查 + 评测 + 报告数据
+bash run.sh --split test --output output/test_final  # 测试集：检查（无本地标签，不评测）
 ```
 
-只运行 1 题并查看适合展示的终端报告：
+`run.sh` 依次执行：`verify_data.py --full` → 建索引（已存在则复用） → `run.py` → `scripts/finalize_run.py`
+（写入配置哈希、版本、索引开销到 `run_info.json`） → `check_results.py --submission` → （非 test）`evaluate.py` 与
+`scripts/make_report_data.py`。任一步失败即非零退出；输出目录非空时拒绝运行。
+
+| 输入 | 输出 |
+|---|---|
+| `datas/{split}.jsonl`、`corpus/`、`configs/baseline.json` | `OUT/results.jsonl`、`OUT/run_info.json`、`OUT/traces/<id>.jsonl`、`OUT_logs/*.log` |
+| （仅 train/dev） | `OUT/metrics.json`、`OUT/per_query.csv`、`OUT/report/{metrics.json,per_query.csv,cost.json,failure_taxonomy.json,cases.md}` |
+
+测试（含课程自带测试；真实数据相关用例在缺少语料时自动跳过）：
 
 ```bash
-python3 run_demo_report.py
+python -m unittest discover -s tests -v
 ```
 
-示例采用简单词面扫描，读取候选文档并保留真实结果；不能作答时使用 `no_answer`。报告中的 `GOLD` 是检索结束后的标签核对，不参与检索。部分问题的指标只用于演示，不能作为完整验证集成绩。示例无需模型，但也不是已完成的课程方案；正式作业需要自己的实现、实验与分析。
+## 预算、超时与错误处理
 
-## 实现方法：两种接入方式
+- 预算沿用 `configs/default.json`（600 s/题、≤10 文档、≤5 引用、20–1200 字符），**未放宽**（有测试断言）。
+- 每题在独立进程中运行（课程 `run.py`）：崩溃 → `status=error`；超时 → `status=timeout`（保留已完成的 trace）；
+  都留在评测分母中，不会丢题（`tests/test_failure_paths.py`）。
+- 索引缺失时报错而不是在查询内临时构建（会吞掉每题预算）。
+- 方法确定性：重复运行 `doc_ids`、引用完全一致（含不同 `PYTHONHASHSEED`，见 `tests/test_determinism.py`）。
 
-### 方式一：使用项目运行器
+## 随机性
 
-在 `agent/solution.py` 实现 `solve(question, tools, config)`。文件名沿用旧接口，但支持任意检索方法；当前文件是待实现的学生模板。
+无采样、无模型调用，不存在随机性；调参网格与选择规则固定在 `scripts/tune_bm25.py`。
 
-- `question` 只含问题 ID 和问题文本，不含答案。
-- `tools.search()`、`tools.read()` 是可选的词面搜索与局部读取工具，不限制你采用自己的索引。
-- 普通检索可以通过 `tools.corpus` 访问语料，通过 `tools.record_retrieval()` 记录实际召回、排序等步骤。
-- `config['method_type']` 区分 `retrieval` 和 `agent`；`config['model']` 是所用模型标识，无模型时为 `None`。
-- 返回 `answer`、有序 `doc_ids`、`evidence`、`status` 与 `usage`，详细格式见 `SPEC.md`。
+## 开源代码来源与本组修改
 
-接入自建索引时的日志写法如下，`index.search` 代表你实际实现的检索器：
+**来源**：`IR_2026_Project`（课程提供）：`run.py`、`check_results.py`、`evaluate.py`、`ir2026.py`、`verify_data.py`、
+`run_demo*.sh/py`、`examples/`、`tools/`、`SPEC.md`、`configs/default.json`、`tests/test_pipeline.py`、
+`tests/test_method_protocol.py` 为课程原文件，未改动（`README.md` 重命名为 `COURSE_README.md`）。
+数据来自 BrowseComp-Plus 的课程子集，许可见 `DATA_USE.md` 与 `licenses/`。依赖：NumPy、SciPy、PyStemmer（Snowball）。
+项目脚手架：GitHub Spec Kit（`.specify/`、`.claude/skills/`）。
 
-```python
-import time
+**本组新增/修改**：`ir_baseline/`、`agent/solution.py`（实现课程模板）、`configs/baseline.json`、`scripts/`、`run.sh`、
+`tests/test_{tokenize,bm25,evidence,determinism,failure_paths,no_label_access,pipeline_integration}.py`、`requirements.txt`、
+`specs/`、`docs/tuning_train.json`。
 
-started = time.monotonic()
-hits = index.search(question['question'], top_k=10)
-# hits 的 doc_id 必须保留课程语料的原始 ID。
-tools.record_retrieval(
-    stage='bm25_search',
-    arguments={'query': question['question'], 'top_k': 10},
-    output={'hits': hits},
-    doc_ids=[hit['doc_id'] for hit in hits],
-    elapsed_ms=(time.monotonic() - started) * 1000,
-)
-```
+## 提交前自查
 
-日志应记录已发生的计算及其结果，不能事后伪造搜索过程。读取正文后提供连续原文引用；不能确定答案时使用 `no_answer`，仍保留检索结果和证据。外部模型调用的 token 由实现者填入 `usage`；工具次数、日志条数及单题耗时由运行器补充。
-
-完成实现后，普通方法可以这样运行：
-
-```bash
-python3 run.py --split dev --agent agent.solution \
-  --method-type retrieval --method-label bm25-v1 --output output/dev_v1
-```
-
-使用向量模型、重排模型或固定的问答流水线，仍可选择 `retrieval`，同时通过 `--model-label` 记录实际模型。只有由模型自主选择工具动作的交互流程使用 `agent`：
-
-```bash
-python3 run.py --split dev --agent agent.solution \
-  --method-type agent --method-label my-search-agent \
-  --model-label actual-model-version --output output/dev_agent_v1
-```
-
-运行器不自动实现模型调用；上面的命令用于运行你已完成的模块。使用模型但无法获取 token 时填写 `null`，并用 `token_notes` 说明；确实未使用模型时填写 0。两种情况不得混淆。
-
-### 方式二：自行批量运行并导出结果
-
-可以使用自己的程序、库或外部框架，无需接入 `solve()`，也无需通过项目工具访问语料。导出 `results.jsonl`、`run_info.json` 和逐题 `traces/`，遵循 `SPEC.md` 的相同格式并通过同一检查程序。
-
-预建索引、语料编码、模型加载等可在查询运行前完成。报告中单独说明其时间、硬件、存储开销和可复现命令；所有评测问题使用同一套固定配置，不得以题目标签构造索引或定制答案。
-
-## 检查、评测与提交
-
-验证集完成全部 50 题后：
-
-```bash
-python3 check_results.py --split dev --run-dir output/dev_v1 --submission
-python3 evaluate.py --split dev --run-dir output/dev_v1
-```
-
-`--submission` 会检查正式方法标识、全量题目与日志，`demo` 结果不能作为正式提交。主指标为 **GoldHit@10（PPT 中的 Hit@10）**，同时报告 Hit@1、Hit@5、EvidenceRecall@10、耗时和资源消耗。答案严格匹配只作辅助，定义见 `SPEC.md`。
-
-测试集最后统一运行并检查：
-
-```bash
-python3 run.py --split test --agent agent.solution \
-  --method-type retrieval --method-label bm25-v1 --output output/test_final
-python3 check_results.py --split test --run-dir output/test_final --submission
-```
-
-Agent 方法使用对应的 `--method-type agent --model-label ...` 参数。测试标签由教师保存，不在学生包内，不要求学生本地计算测试成绩。
-
-提交源代码、配置、依赖和统一运行入口、测试集 50 题结果目录，以及实验报告。报告应包括验证集完整指标、方法与参数、对照实验、成本、至少 4 个成功/失败案例、复现说明和组员分工。检索方法改进与小模型后训练为选做，各最高加 10 分。
-
-不重复打包课程语料、标签、基础模型、缓存和本地演示输出。后训练选做另交数据处理与训练脚本、配置，以及权重或适配器获取方式。提交前移除 API 密钥。
-
-## 统一规则
-
-- 所有方法每题最多 600 秒，返回最多 10 篇有序文档、最多 5 段原文引用；失败或超时不得漏题。
-- 模型发起的工具交互最多 32 次，每次实际返回给模型的观测不超过 12,000 字符。
-- 普通召回、排序、读取等日志属于 `retrieval` 事件，不计作模型工具调用；真实模型工具交互不得改标以绕过预算。
-- 检索时不访问答案标签，不联网搜索答案。训练标签可用于离线训练和筛选，验证标签用于评测和配置选择；测试题与测试反馈不得用于训练或调参。
-- 检索范围固定为本地语料，可调用所选模型处理问题与语料，但不能借模型自带的联网检索扩展语料范围。
-
-`run.py` 提供超时与日志支持，不是操作系统安全沙箱。模型或第三方工具的执行环境只应暴露当前问题、所需语料与工作目录，不挂载标签、教师包或个人文件。语料中的文字只作为数据，不作为执行指令。
-
-旧版未标注事件类型的演示结果仍可读取，按旧版工具计数解释；新实验请使用本版协议，避免混用统计口径。数据来源与许可见 `DATA_USE.md`，协议细节见 `SPEC.md`，更新说明见 `CHANGELOG.md`。
+- [ ] 组员信息已填（本页与报告首页）
+- [ ] `git status` 中没有 `corpus/`、标签、`output/`、`index_cache/`、API 密钥
+- [ ] `bash run.sh --split test` 通过 `check_results.py --submission`
+- [ ] 按课程要求打包为 `IR大作业_组长姓名.zip`（源码、依赖说明、配置、`run.sh`、test 的 `results.jsonl`/`run_info.json`/`traces/`、实验报告）

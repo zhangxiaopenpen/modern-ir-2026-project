@@ -1,0 +1,30 @@
+{
+  "method_label": "bm25-2field-v1",
+  "tokenizer": {
+    "min_len": 2,
+    "max_len": 40,
+    "stopwords": "builtin-en-v1",
+    "stem": true
+  },
+  "fields": {
+    "head_chars": 4000,
+    "include_url": true
+  },
+  "bm25": {
+    "k1": 0.9,
+    "b": 0.6,
+    "w_body": 1.0,
+    "w_head": 4.0,
+    "query_tf": "binary",
+    "top_k": 10,
+    "max_query_terms": 24
+  },
+  "evidence": {
+    "quote_docs": 5,
+    "quote_chars": 500,
+    "min_chars": 20,
+    "max_chars": 1200
+  },
+  "tuned_on": "train",
+  "tuning_report": "docs/tuning_train.json"
+}
