@@ -1,0 +1,22 @@
+# Course materials that must not be re-packaged (see 提交材料的要求)
+IR_2026_Project.rar
+*.rar
+信息检索大作业2026.pdf
+corpus/
+datas/*_labels.jsonl
+DATA_MANIFEST.json
+RELEASE_FILES.sha256
+
+# Run outputs, caches, indexes
+output/
+.cache/
+index_cache/
+__pycache__/
+*.pyc
+.venv/
+*.npz
+*.pkl
+
+# Secrets
+.env
+*.key
