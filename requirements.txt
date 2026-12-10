@@ -1,2 +1,5 @@
-# Student tools, validation, evaluation and the offline demo use only Python 3.10+.
-# Add and pin dependencies required by your retrieval method or optional agent.
+# Course tools (verify_data, run, check_results, evaluate) need only Python 3.10+.
+# Our BM25 baseline needs the following pinned packages (tested with Python 3.11.18).
+numpy==2.4.6
+scipy==1.17.1
+PyStemmer==3.2.1
